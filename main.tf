@@ -129,13 +129,20 @@ resource "vsphere_virtual_machine" "vm" {
 
   ignored_guest_ips = var.ignored_guest_ips
 
+  # =================================================================
+  # FIX DGP #1: Connecter automatiquement l'adaptateur réseau au boot
+  # =================================================================
   dynamic "network_interface" {
     for_each = keys(var.network) #data.vsphere_network.network[*].id #other option
     content {
       network_id   = data.vsphere_network.network[network_interface.key].id
       adapter_type = var.network_type != null ? var.network_type[network_interface.key] : (var.content_library == null ? data.vsphere_virtual_machine.template[0].network_interface_types[0] : null)
+      
+      # ✅ FIX CRITIQUE: Connecte automatiquement l'interface au démarrage
+      start_connected = true
     }
   }
+  
   // Disks defined in the original template
   dynamic "disk" {
     for_each = var.content_library == null ? data.vsphere_virtual_machine.template[0].disks : []
@@ -217,13 +224,11 @@ resource "vsphere_virtual_machine" "vm" {
     linked_clone  = var.linked_clone
     timeout       = var.timeout
 
-    
-  # =================================================================
-  # CUSTOM FIX (DGP): Support DHCP avec network = {"Network" = [""]}
-  # Si ipv4_address est une chaîne vide, on passe null pour DHCP
-  # =================================================================
-
-     customize {
+    # =================================================================
+    # FIX DGP #2: Support DHCP avec network = {"Network" = [""]}
+    # Si ipv4_address est une chaîne vide, on passe null pour DHCP
+    # =================================================================
+    customize {
       dynamic "linux_options" {
         for_each = var.is_windows_image ? [] : [1]
         content {
@@ -253,21 +258,21 @@ resource "vsphere_virtual_machine" "vm" {
       }
 
       # ✅ CODE CORRIGÉ - Support DHCP avec chaîne vide
-	dynamic "network_interface" {
-	  for_each = keys(var.network)
-	  content {
-	    # Fix: Si la valeur est "" (vide), on passe null au lieu de "" pour activer DHCP
-	    ipv4_address = var.network[keys(var.network)[network_interface.key]][count.index] == "" ? null : split("/", var.network[keys(var.network)[network_interface.key]][count.index])[0]
-	    
-	    ipv4_netmask = var.network[keys(var.network)[network_interface.key]][count.index] == "" ? null : (
-	      length(split("/", var.network[keys(var.network)[network_interface.key]][count.index])) == 2 ? (
-	        split("/", var.network[keys(var.network)[network_interface.key]][count.index])[1]
-	      ) : (
-	        length(var.ipv4submask) == 1 ? var.ipv4submask[0] : var.ipv4submask[network_interface.key]
-	      )
-	    )
-	  }
-	}
+      dynamic "network_interface" {
+        for_each = keys(var.network)
+        content {
+          # Fix: Si la valeur est "" (vide), on passe null au lieu de "" pour activer DHCP
+          ipv4_address = var.network[keys(var.network)[network_interface.key]][count.index] == "" ? null : split("/", var.network[keys(var.network)[network_interface.key]][count.index])[0]
+          
+          ipv4_netmask = var.network[keys(var.network)[network_interface.key]][count.index] == "" ? null : (
+            length(split("/", var.network[keys(var.network)[network_interface.key]][count.index])) == 2 ? (
+              split("/", var.network[keys(var.network)[network_interface.key]][count.index])[1]
+            ) : (
+              length(var.ipv4submask) == 1 ? var.ipv4submask[0] : var.ipv4submask[network_interface.key]
+            )
+          )
+        }
+      }
 
       dns_server_list = var.dns_server_list
       dns_suffix_list = var.dns_suffix_list
@@ -287,3 +292,4 @@ resource "vsphere_virtual_machine" "vm" {
   shutdown_wait_timeout = var.shutdown_wait_timeout
   force_power_off       = var.force_power_off
 }
+
